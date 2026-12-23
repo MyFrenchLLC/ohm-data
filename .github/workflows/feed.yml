@@ -1,11 +1,14 @@
 name: feed
 
 on:
+  # GitHub saute souvent les tâches programmées : chaque passage relance donc le suivant
+  # (job « suivant » plus bas). L'horaire ci-dessous ne sert qu'à repartir si la chaîne casse.
   schedule:
-    - cron: "5 * * * *"   # chaque heure, à h+05
+    - cron: "5 */3 * * *"
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: write
   pages: write
   id-token: write
@@ -43,3 +46,23 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add keepalive.txt && git commit -m "keepalive" && git push
           fi
+
+  # Attend la prochaine heure (h+05), puis relance ce fichier. Si deux chaînes existent,
+  # elles se rejoignent : la file « feed » ne garde qu'un passage en attente.
+  suivant:
+    needs: feed
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - name: Attendre la prochaine heure
+        run: |
+          now=$(date -u +%s)
+          next=$(( (now / 3600 + 1) * 3600 + 300 ))
+          [ $(( next - now )) -lt 600 ] && next=$(( next + 3600 ))
+          [ $(( next - now )) -gt 3900 ] && next=$(( now + 3900 ))
+          sleep $(( next - now ))
+      - name: Relancer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run feed.yml -R "$GITHUB_REPOSITORY" --ref main
